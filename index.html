@@ -8,7 +8,7 @@
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
-  gtag('config', 'AW-18521422229');
+  gtag('config', 'AW-18521422229', { allow_enhanced_conversions: true });
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>제일풍경채 광주 포에듀 | 선착순 동호지정 상담신청</title>
@@ -335,6 +335,12 @@
     try {
       // 폼 형식으로 전송: 브라우저 사전요청(CORS) 없이 Make 웹훅이 바로 받음
       await fetch(WEBHOOK_URL, { method: "POST", mode: "no-cors", body: new URLSearchParams(data) });
+    } catch (_) {}
+
+    // Google Ads 향상된 전환: 연락처를 구글 태그로 전달(구글이 자동 해시 처리)
+    try {
+      const e164 = "+82" + phone.replace(/\D/g, "").replace(/^0/, "");
+      gtag('set', 'user_data', { phone_number: e164 });
     } catch (_) {}
 
     // Google Ads 전환: 상담신청 완료
