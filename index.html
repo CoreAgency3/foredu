@@ -145,6 +145,10 @@
       <h2>선착순 동호지정 상담신청</h2>
       <p class="sub">남겨주시면 원하시는 동·호와 분양조건을 바로 안내해 드립니다</p>
       <form id="leadForm" novalidate>
+        <!-- 자동입력 봇 차단용 숨김칸 (사람에게는 보이지 않음) -->
+        <div style="position:absolute;left:-9999px;top:-9999px;height:0;overflow:hidden" aria-hidden="true">
+          <label for="website">웹사이트</label><input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+        </div>
         <div class="row">
           <input class="tx" type="text" id="name" placeholder="이름" autocomplete="name" style="flex:0 0 38%">
           <input class="tx" type="tel" id="phone" placeholder="010-0000-0000" inputmode="numeric" autocomplete="tel">
@@ -294,6 +298,7 @@
   const WEBHOOK_URL = "https://hook.us2.make.com/qbvqeqvo6p3orkdhsfuxniu1pcvferhz";      // Make 시나리오 '포에듀 상담신청 알림'의 웹훅 주소
   const GADS_SEND_TO = "AW-18521422229/y6YYCNXc1cMdEJXz2f9E";   // Google Ads 전환 액션 '포에듀 상담신청'의 send_to 값
 
+  const PAGE_LOADED = Date.now();   // 페이지 열린 시각 (너무 빠른 제출 = 봇)
   const qs = new URLSearchParams(location.search);
   const utm = {};
   ["utm_source","utm_medium","utm_campaign","utm_content"].forEach(k => utm[k] = qs.get(k) || "");
@@ -321,8 +326,8 @@
     const name = document.getElementById("name").value.trim();
     const phone = phoneEl.value.trim();
     const type = (document.querySelector('input[name="type"]:checked') || {}).value;
-    if (name.length < 2) return err.textContent = "이름을 입력해 주세요.";
-    if (!/^01[016789]-\d{3,4}-\d{4}$/.test(phone)) return err.textContent = "연락처를 정확히 입력해 주세요.";
+    if (name.length < 2 || /[0-9]/.test(name)) return err.textContent = "이름을 정확히 입력해 주세요.";
+    if (!/^01[016789]-\d{3,4}-\d{4}$/.test(phone) || isJunkPhone(phone)) return err.textContent = "연락처를 정확히 입력해 주세요.";
     if (!type) return err.textContent = "상담 방법을 선택해 주세요.";
     if (!ags.every(a => a.checked)) return err.textContent = "필수 항목에 동의해 주세요.";
     err.textContent = "";
@@ -330,13 +335,33 @@
     const btn = document.getElementById("submitBtn");
     btn.disabled = true; btn.textContent = "신청 중...";
     const time = new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
-    const data = { site: "포에듀", channel: "랜딩페이지", name, phone, type, time, agree_collect: "Y", agree_3rd: "Y", agree_ad: "Y", page: location.href, ...utm };
+    const secs = Math.round((Date.now() - PAGE_LOADED) / 1000);
+
+    // ① 봇 판정: 숨김칸이 채워졌거나 페이지 연 지 5초 안에 제출 → 전송하지 않고 완료화면만 보여줌
+    const isBot = document.getElementById("website").value !== "" || secs < 5;
+
+    // ② 같은 기기에서 6시간 안에 다른 번호로 또 신청 → 슬랙에 '의심' 표시, 구글 전환은 세지 않음
+    let check = "정상";
+    try {
+      const now = Date.now(), H6 = 6 * 3600 * 1000;
+      const hist = JSON.parse(localStorage.getItem("foredu_sub") || "[]").filter(h => now - h.t < H6);
+      const others = new Set(hist.filter(h => h.p !== phone).map(h => h.p)).size;
+      if (others >= 1) check = "의심(같은 기기 " + (others + 1) + "번째 번호)";
+      hist.push({ p: phone, t: now });
+      localStorage.setItem("foredu_sub", JSON.stringify(hist.slice(-10)));
+    } catch (_) {}
+
+    const data = { site: "포에듀", channel: "랜딩페이지", name, phone, type, time, agree_collect: "Y", agree_3rd: "Y", agree_ad: "Y", page: location.href, check, secs, ...utm };
+
+    if (isBot) { showDone(name, phone, type, time); return; }
 
     try {
       // 폼 형식으로 전송: 브라우저 사전요청(CORS) 없이 Make 웹훅이 바로 받음
       await fetch(WEBHOOK_URL, { method: "POST", mode: "no-cors", body: new URLSearchParams(data) });
     } catch (_) {}
 
+    // 의심 신청은 구글 전환으로 세지 않음 (가짜 신청을 구글이 학습하지 않도록)
+    if (check === "정상") {
     // Google Ads 향상된 전환: 연락처를 구글 태그로 전달(구글이 자동 해시 처리)
     try {
       const e164 = "+82" + phone.replace(/\D/g, "").replace(/^0/, "");
@@ -345,14 +370,25 @@
 
     // Google Ads 전환: 상담신청 완료
     try { gtag('event', 'conversion', { send_to: GADS_SEND_TO }); } catch (_) {}
+    }
 
+    showDone(name, phone, type, time);
+  });
+
+  // 장난 번호 거르기: 0000·1111 같은 반복, 1234·5678 같은 연속 숫자
+  function isJunkPhone(p) {
+    const parts = p.split("-").slice(1);
+    return parts.some(s => /^(\d)\1+$/.test(s) || "0123456789".includes(s) || "9876543210".includes(s));
+  }
+
+  function showDone(name, phone, type, time) {
     document.getElementById("dName").textContent = name;
     document.getElementById("dPhone").textContent = phone;
     document.getElementById("dType").textContent = type;
     document.getElementById("dTime").textContent = time;
     document.getElementById("formArea").style.display = "none";
     document.getElementById("doneArea").style.display = "block";
-  });
+  }
 </script>
 </body>
 </html>
