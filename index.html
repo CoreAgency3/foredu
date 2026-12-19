@@ -340,15 +340,15 @@
     // ① 봇 판정: 숨김칸이 채워졌거나 페이지 연 지 5초 안에 제출 → 전송하지 않고 완료화면만 보여줌
     const isBot = document.getElementById("website").value !== "" || secs < 5;
 
-    // ② 같은 기기에서 6시간 안에 다른 번호로 또 신청 → 슬랙에 '의심' 표시, 구글 전환은 세지 않음
+    // ② 같은 기기에서 7일 안에 다른 번호로 또 신청 → 슬랙에 '의심' 표시, 구글 전환은 세지 않음
     let check = "정상";
     try {
-      const now = Date.now(), H6 = 6 * 3600 * 1000;
+      const now = Date.now(), H6 = 7 * 24 * 3600 * 1000;   // 기억 기간: 7일
       const hist = JSON.parse(localStorage.getItem("foredu_sub") || "[]").filter(h => now - h.t < H6);
       const others = new Set(hist.filter(h => h.p !== phone).map(h => h.p)).size;
       if (others >= 1) check = "의심(같은 기기 " + (others + 1) + "번째 번호)";
       hist.push({ p: phone, t: now });
-      localStorage.setItem("foredu_sub", JSON.stringify(hist.slice(-10)));
+      localStorage.setItem("foredu_sub", JSON.stringify(hist.slice(-20)));
     } catch (_) {}
 
     const data = { site: "포에듀", channel: "랜딩페이지", name, phone, type, time, agree_collect: "Y", agree_3rd: "Y", agree_ad: "Y", page: location.href, check, secs, ...utm };
